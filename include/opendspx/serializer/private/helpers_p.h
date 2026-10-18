@@ -19,7 +19,7 @@ namespace opendspx::impl {
 
     struct JsonSerializationContext {
         SerializationErrorList &errors;
-        Serializer::Option options;
+        Serializer::ConversionOption options;
         std::string path;
     };
 

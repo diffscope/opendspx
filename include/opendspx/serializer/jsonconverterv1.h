@@ -390,15 +390,19 @@ namespace opendspx {
 
     class OPENDSPX_SERIALIZER_EXPORT JsonConverterV1 {
     public:
+        static constexpr const char *schemaUrl() noexcept {
+            return "https://dspx.diffscope.org/schema/1.0.0/dspx.schema.json";
+        }
+
         template <typename T>
-        static stdc::json::Value toJson(const T &entity, SerializationErrorList &errors, Serializer::Option options = {Serializer::FailFast | Serializer::CheckError}, const std::string &path = {"$"}) {
+        static stdc::json::Value toJson(const T &entity, SerializationErrorList &errors, Serializer::ConversionOption options = {Serializer::FailFast | Serializer::CheckError}, const std::string &path = {"$"}) {
             stdc::json::Value json;
             impl::decl::TrivialOrMappingConvert::getToJsonFunc<T>()(json, entity, impl::JsonSerializationContext{errors, options, path});
             return json;
         }
 
         template <typename T>
-        static T fromJson(const stdc::json::Value &json, SerializationErrorList &errors, Serializer::Option options = {Serializer::FailFast | Serializer::CheckError}, const std::string &path = {"$"}) {
+        static T fromJson(const stdc::json::Value &json, SerializationErrorList &errors, Serializer::ConversionOption options = {Serializer::FailFast | Serializer::CheckError}, const std::string &path = {"$"}) {
             T entity;
             impl::decl::TrivialOrMappingConvert::getFromJsonFunc<T>()(json, entity, impl::JsonSerializationContext{errors, options, path});
             return entity;

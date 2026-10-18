@@ -16,13 +16,13 @@ namespace {
     // and look at what came back rather than at the model.
     template <typename T>
     T read(std::string_view text, SerializationErrorList &errors,
-           Serializer::Option options = Serializer::CheckError) {
+           Serializer::ConversionOption options = Serializer::CheckError) {
         return JsonConverterV1::fromJson<T>(parse(text), errors, options);
     }
 
     template <typename T>
     stdc::json::Value write(const T &entity, SerializationErrorList &errors,
-                          Serializer::Option options = Serializer::CheckError) {
+                          Serializer::ConversionOption options = Serializer::CheckError) {
         return JsonConverterV1::toJson(entity, errors, options);
     }
 
@@ -435,7 +435,7 @@ BOOST_AUTO_TEST_CASE(test_writing_checks_constraints_too) {
         Note note;
         note.keyNum = 300;
         SerializationErrorList errors;
-        const auto json = write(note, errors, Serializer::Option{});
+        const auto json = write(note, errors, Serializer::ConversionOption{});
         BOOST_CHECK_EQUAL(errors.size(), 0);
         BOOST_CHECK_EQUAL(json["keyNum"].toInt(), 300);
     }

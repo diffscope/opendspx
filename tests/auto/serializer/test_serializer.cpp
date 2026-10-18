@@ -1,4 +1,5 @@
 #include <array>
+#include <sstream>
 #include <string>
 
 #include <serializer/helpers_p.h>
@@ -132,6 +133,37 @@ BOOST_AUTO_TEST_CASE(test_output_is_compact) {
     BOOST_CHECK(text.find('\n') == std::string::npos);
     BOOST_CHECK(text.find(": ") == std::string::npos);
     BOOST_CHECK(text.find(", ") == std::string::npos);
+}
+
+BOOST_AUTO_TEST_CASE(test_schema_is_written_by_default) {
+    SerializationErrorList errors;
+    const auto json = parse(serialize(richModel(), errors));
+    BOOST_REQUIRE_EQUAL(errors.size(), 0);
+    BOOST_CHECK_EQUAL(json["$schema"].toString(),
+                      "https://dspx.diffscope.org/schema/1.0.0/dspx.schema.json");
+}
+
+BOOST_AUTO_TEST_CASE(test_schema_can_be_omitted) {
+    SerializationErrorList errors;
+    std::ostringstream out;
+    Serializer::serialize(out, richModel(), errors, defaultOptions, Serializer::OutputOption{});
+    BOOST_REQUIRE_EQUAL(errors.size(), 0);
+    BOOST_CHECK(!parse(out.str()).toObject().contains("$schema"));
+
+    const auto model = deserialize(out.str(), errors);
+    BOOST_REQUIRE_EQUAL(errors.size(), 0);
+    BOOST_CHECK_EQUAL(model.content.global.name, "song");
+}
+
+BOOST_AUTO_TEST_CASE(test_schema_content_is_ignored) {
+    SerializationErrorList errors;
+    auto json = parse(serialize(richModel(), errors));
+    BOOST_REQUIRE_EQUAL(errors.size(), 0);
+    (*json.asObject())["$schema"] = 42;
+
+    const auto model = deserialize(json.toJson(), errors);
+    BOOST_REQUIRE_EQUAL(errors.size(), 0);
+    BOOST_CHECK_EQUAL(model.content.global.name, "song");
 }
 
 BOOST_AUTO_TEST_CASE(test_compressed_round_trip) {
@@ -312,7 +344,7 @@ BOOST_AUTO_TEST_CASE(test_check_error_off_reports_nothing) {
 
     {
         SerializationErrorList quiet;
-        const auto model = deserialize(text, quiet, Serializer::Option{});
+        const auto model = deserialize(text, quiet, Serializer::ConversionOption{});
         BOOST_CHECK_EQUAL(quiet.size(), 0);
         // The good parts still arrived.
         BOOST_CHECK_EQUAL(model.content.global.name, "song");
@@ -353,7 +385,7 @@ BOOST_AUTO_TEST_CASE(test_fail_fast_stops_at_the_first_error) {
 BOOST_AUTO_TEST_CASE(test_redundant_property) {
     SerializationErrorList errors;
     const auto text =
-        replaceFirst(serialize(richModel(), errors), R"({"content")", R"({"stowaway":1,"content")");
+        replaceFirst(serialize(richModel(), errors), R"("content")", R"("stowaway":1,"content")");
     BOOST_REQUIRE_EQUAL(errors.size(), 0);
 
     SerializationErrorList strict;

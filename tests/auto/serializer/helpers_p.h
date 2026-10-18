@@ -27,18 +27,22 @@ namespace opendspx {
 
 namespace opendspx::test {
 
-    constexpr Serializer::Option defaultOptions = Serializer::FailFast | Serializer::CheckError;
+    constexpr Serializer::ConversionOption defaultOptions = Serializer::FailFast | Serializer::CheckError;
 
     inline std::string serialize(const Model &model, SerializationErrorList &errors,
-                                 Serializer::Option options = defaultOptions,
+                                 Serializer::ConversionOption options = defaultOptions,
                                  bool compress = false) {
         std::ostringstream out(std::ios::binary);
-        Serializer::serialize(out, model, errors, options, compress);
+        Serializer::OutputOption outputOptions = Serializer::WriteSchema;
+        if (compress) {
+            outputOptions |= Serializer::Compress;
+        }
+        Serializer::serialize(out, model, errors, options, outputOptions);
         return out.str();
     }
 
     inline Model deserialize(const std::string &text, SerializationErrorList &errors,
-                             Serializer::Option options = defaultOptions) {
+                             Serializer::ConversionOption options = defaultOptions) {
         std::istringstream in(text, std::ios::binary | std::ios::in);
         return Serializer::deserialize(in, errors, options);
     }

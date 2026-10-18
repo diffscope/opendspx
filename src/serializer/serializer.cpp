@@ -76,11 +76,14 @@ namespace opendspx {
         return {};
     }
 
-    void Serializer::serialize(std::ostream &out, const Model &model, SerializationErrorList &errors, Option options, bool compress) {
+    void Serializer::serialize(std::ostream &out, const Model &model, SerializationErrorList &errors, ConversionOption conversionOptions, OutputOption outputOptions) {
         stdc::json::Value doc;
         switch (model.version) {
             case Model::Version::V1:
-                doc = JsonConverterV1::toJson(model, errors, options);
+                doc = JsonConverterV1::toJson(model, errors, conversionOptions);
+                if (outputOptions & WriteSchema) {
+                    (*doc.asObject())["$schema"] = JsonConverterV1::schemaUrl();
+                }
                 break;
             default: {
                 errors.addError<UnrecognizedVersionError>(static_cast<int>(model.version));
@@ -92,7 +95,7 @@ namespace opendspx {
         std::unique_ptr<ZstdStreamBuf> zstdBuf;
         std::unique_ptr<std::ostream> zstdOut;
 
-        if (compress) {
+        if (outputOptions & Compress) {
             zstdBuf = std::make_unique<ZstdStreamBuf>(out);
             if (!zstdBuf->good()) {
                 errors.addError<CompressionFailureError>(zstdBuf->errorMessage());
@@ -108,7 +111,7 @@ namespace opendspx {
         const auto text = doc.toJson();
         jsonOutput->write(text.data(), static_cast<std::streamsize>(text.size()));
 
-        if (compress) {
+        if (outputOptions & Compress) {
             zstdOut->flush();
 
             if (!zstdBuf->finish()) {
@@ -117,7 +120,7 @@ namespace opendspx {
         }
     }
 
-    Model Serializer::deserialize(std::istream &in, SerializationErrorList &errors, Option options) {
+    Model Serializer::deserialize(std::istream &in, SerializationErrorList &errors, ConversionOption conversionOptions) {
         std::istream *jsonInput = &in;
         std::unique_ptr<ZstdStreamBuf> zstdBuf;
         std::unique_ptr<std::istream> zstdIn;
@@ -147,6 +150,9 @@ namespace opendspx {
         if (!doc.isObject()) {
             errors.addError<JsonRootIsNotObjectError>();
         }
+        if (auto *object = doc.asObject()) {
+            object->erase("$schema");
+        }
         const auto &versionValue = doc["version"];
         if (!versionValue.isString()) {
             errors.addError<UnrecognizedVersionError>(std::string{});
@@ -161,7 +167,7 @@ namespace opendspx {
         }
         switch (version) {
             case Model::Version::V1:
-                return JsonConverterV1::fromJson<Model>(doc, errors, options);
+                return JsonConverterV1::fromJson<Model>(doc, errors, conversionOptions);
         }
         assert(false && "Unrecognized version");
         return {};
