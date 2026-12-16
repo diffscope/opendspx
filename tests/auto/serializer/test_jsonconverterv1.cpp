@@ -95,6 +95,32 @@ BOOST_AUTO_TEST_CASE(test_deeply_nested_error_path) {
                       "$.nodes[1].x");
 }
 
+// The whole chain -- caller's root, property, array index, property -- comes back intact on both
+// the reading and the writing side.
+BOOST_AUTO_TEST_CASE(test_error_path_keeps_the_whole_chain) {
+    {
+        SerializationErrorList errors;
+        JsonConverterV1::fromJson<ParamCurveAnchor>(
+            parse(R"({"type":"anchor","start":0,"nodes":[{"x":0,"y":0,"interp":"linear"},)"
+                  R"({"x":-1,"y":0,"interp":"linear"}]})"),
+            errors, Serializer::CheckError, "doc");
+        BOOST_REQUIRE_EQUAL(errors.size(), 1);
+        BOOST_CHECK_EQUAL(errorAs<RangeConstraintViolationError>(errors[0])->path(),
+                          "doc.nodes[1].x");
+    }
+    {
+        ParamCurveAnchor curve;
+        curve.nodes.resize(2);
+        curve.nodes[1].interp = AnchorNode::Interpolation::Linear;
+        curve.nodes[1].x = -1;
+        SerializationErrorList errors;
+        JsonConverterV1::toJson(curve, errors, Serializer::CheckError, "doc");
+        BOOST_REQUIRE_EQUAL(errors.size(), 1);
+        BOOST_CHECK_EQUAL(errorAs<RangeConstraintViolationError>(errors[0])->path(),
+                          "doc.nodes[1].x");
+    }
+}
+
 // Every scalar kind reports what it was given as well as what it wanted, so the message can say
 // both. The reported kind is the JSON one, not the C++ one.
 BOOST_AUTO_TEST_CASE(test_data_type_errors) {

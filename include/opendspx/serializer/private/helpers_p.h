@@ -3,10 +3,13 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -17,10 +20,103 @@
 
 namespace opendspx::impl {
 
+    // A lazy JSON path: each node remembers one segment and points at its parent. Child nodes
+    // refer to the parent, so a full path is materialized only when an error actually needs it.
+    // A child must not outlive the context whose path it was made from.
+    class JsonPath {
+    public:
+        enum class Kind : std::uint8_t {
+            Root,
+            Property,
+            Index,
+        };
+
+        static JsonPath root(std::string_view base = "$") {
+            JsonPath path;
+            path.m_kind = Kind::Root;
+            path.m_name = base;
+            return path;
+        }
+
+        JsonPath property(std::string_view name) const {
+            JsonPath path;
+            path.m_parent = this;
+            path.m_kind = Kind::Property;
+            path.m_name = name;
+            return path;
+        }
+
+        JsonPath index(size_t index) const {
+            JsonPath path;
+            path.m_parent = this;
+            path.m_kind = Kind::Index;
+            path.m_index = index;
+            return path;
+        }
+
+        std::string toString() const {
+            std::vector<const JsonPath *> chain;
+            size_t length = 0;
+            for (const JsonPath *node = this; node != nullptr; node = node->m_parent) {
+                chain.push_back(node);
+                switch (node->m_kind) {
+                    case Kind::Root:
+                        length += node->m_name.size();
+                        break;
+                    case Kind::Property:
+                        length += 1 + node->m_name.size();
+                        break;
+                    case Kind::Index: {
+                        char digits[24];
+                        const auto result = std::to_chars(digits, digits + sizeof(digits), node->m_index);
+                        length += 2 + static_cast<size_t>(result.ptr - digits);
+                        break;
+                    }
+                }
+            }
+
+            std::string result;
+            result.reserve(length);
+            result.append(chain.back()->m_name);
+            for (auto it = chain.rbegin() + 1; it != chain.rend(); ++it) {
+                const JsonPath &node = **it;
+                if (node.m_kind == Kind::Property) {
+                    result.push_back('.');
+                    result.append(node.m_name);
+                } else {
+                    result.push_back('[');
+                    char digits[24];
+                    const auto end = std::to_chars(digits, digits + sizeof(digits), node.m_index).ptr;
+                    result.append(digits, end);
+                    result.push_back(']');
+                }
+            }
+            return result;
+        }
+
+    private:
+        const JsonPath *m_parent = nullptr;
+        Kind m_kind = Kind::Root;
+        std::string_view m_name;
+        size_t m_index = 0;
+    };
+
     struct JsonSerializationContext {
         SerializationErrorList &errors;
         Serializer::ConversionOption options;
-        std::string path;
+        JsonPath path;
+
+        JsonSerializationContext withProperty(std::string_view name) const {
+            return {errors, options, path.property(name)};
+        }
+
+        JsonSerializationContext withIndex(size_t index) const {
+            return {errors, options, path.index(index)};
+        }
+
+        std::string pathString() const {
+            return path.toString();
+        }
     };
 
     template <typename T>
@@ -41,17 +137,17 @@ namespace opendspx::impl {
         bool ok = true;
         if (minimum.has_value() && maximum.has_value()) {
             if (value < minimum || value > maximum) {
-                context.errors.addError<RangeConstraintViolationError>(context.path, value, minimum.value(), maximum.value());
+                context.errors.addError<RangeConstraintViolationError>(context.pathString(), value, minimum.value(), maximum.value());
                 ok = false;
             }
         } else if (minimum.has_value()) {
             if (value < minimum) {
-                context.errors.addError<RangeConstraintViolationError>(context.path, value, minimum.value(), std::any());
+                context.errors.addError<RangeConstraintViolationError>(context.pathString(), value, minimum.value(), std::any());
                 ok = false;
             }
         } else if (maximum.has_value()) {
             if (value > maximum) {
-                context.errors.addError<RangeConstraintViolationError>(context.path, value, std::any(), maximum.value());
+                context.errors.addError<RangeConstraintViolationError>(context.pathString(), value, std::any(), maximum.value());
                 ok = false;
             }
         }
@@ -77,7 +173,7 @@ namespace opendspx::impl {
                 for (auto &pair : enumValues) {
                     a.push_back(pair.second);
                 }
-                context.errors.addError<EnumConstraintViolationError>(context.path, value, std::move(a));
+                context.errors.addError<EnumConstraintViolationError>(context.pathString(), value, std::move(a));
                 return false;
             }
             json = it->first;
@@ -92,10 +188,9 @@ namespace opendspx::impl {
         stdc::json::Array array;
         array.reserve(entity.size());
         bool ok = true;
-        for (auto it = entity.begin(); it != entity.end(); ++it) {
-            auto index = std::distance(entity.begin(), it);
+        for (size_t index = 0; index < entity.size(); ++index) {
             stdc::json::Value item;
-            ok = toJson(item, *it, JsonSerializationContext{context.errors, context.options, context.path + "[" + std::to_string(index) + "]"}) && ok;
+            ok = toJson(item, entity[index], context.withIndex(index)) && ok;
             if ((context.options & Serializer::FailFast) && !ok) {
                 json = std::move(array);
                 return false;
@@ -140,7 +235,7 @@ namespace opendspx::impl {
             return true;
         }
         if (auto actualType = getDataType(value); actualType != InvalidDataTypeError::String) {
-            context.errors.addError<InvalidDataTypeError>(context.path, actualType, std::vector{InvalidDataTypeError::String});
+            context.errors.addError<InvalidDataTypeError>(context.pathString(), actualType, std::vector{InvalidDataTypeError::String});
             out = {};
             return false;
         }
@@ -157,7 +252,7 @@ namespace opendspx::impl {
             return true;
         }
         if (auto actualType = getDataType(value); actualType != InvalidDataTypeError::Double && actualType != InvalidDataTypeError::Integer) {
-            context.errors.addError<InvalidDataTypeError>(context.path, actualType, std::vector{InvalidDataTypeError::Double, InvalidDataTypeError::Integer});
+            context.errors.addError<InvalidDataTypeError>(context.pathString(), actualType, std::vector{InvalidDataTypeError::Double, InvalidDataTypeError::Integer});
             out = {};
             return false;
         }
@@ -165,17 +260,17 @@ namespace opendspx::impl {
         bool ok = true;
         if (minimum.has_value() && maximum.has_value()) {
             if (v < minimum || v > maximum) {
-                context.errors.addError<RangeConstraintViolationError>(context.path, v, minimum.value(), maximum.value());
+                context.errors.addError<RangeConstraintViolationError>(context.pathString(), v, minimum.value(), maximum.value());
                 ok = false;
             }
         } else if (minimum.has_value()) {
             if (v < minimum) {
-                context.errors.addError<RangeConstraintViolationError>(context.path, v, minimum.value(), std::any());
+                context.errors.addError<RangeConstraintViolationError>(context.pathString(), v, minimum.value(), std::any());
                 ok = false;
             }
         } else if (maximum.has_value()) {
             if (v > maximum) {
-                context.errors.addError<RangeConstraintViolationError>(context.path, v, std::any(), maximum.value());
+                context.errors.addError<RangeConstraintViolationError>(context.pathString(), v, std::any(), maximum.value());
                 ok = false;
             }
         }
@@ -192,7 +287,7 @@ namespace opendspx::impl {
             return true;
         }
         if (auto actualType = getDataType(value); actualType != InvalidDataTypeError::Integer) {
-            context.errors.addError<InvalidDataTypeError>(context.path, actualType, std::vector{InvalidDataTypeError::Integer});
+            context.errors.addError<InvalidDataTypeError>(context.pathString(), actualType, std::vector{InvalidDataTypeError::Integer});
             out = {};
             return false;
         }
@@ -200,17 +295,17 @@ namespace opendspx::impl {
         bool ok = true;
         if (minimum.has_value() && maximum.has_value()) {
             if (v < minimum || v > maximum) {
-                context.errors.addError<RangeConstraintViolationError>(context.path, v, minimum.value(), maximum.value());
+                context.errors.addError<RangeConstraintViolationError>(context.pathString(), v, minimum.value(), maximum.value());
                 ok = false;
             }
         } else if (minimum.has_value()) {
             if (v < minimum) {
-                context.errors.addError<RangeConstraintViolationError>(context.path, v, minimum.value(), std::any());
+                context.errors.addError<RangeConstraintViolationError>(context.pathString(), v, minimum.value(), std::any());
                 ok = false;
             }
         } else if (maximum.has_value()) {
             if (v > maximum) {
-                context.errors.addError<RangeConstraintViolationError>(context.path, v, std::any(), maximum.value());
+                context.errors.addError<RangeConstraintViolationError>(context.pathString(), v, std::any(), maximum.value());
                 ok = false;
             }
         }
@@ -224,7 +319,7 @@ namespace opendspx::impl {
             return true;
         }
         if (auto actualType = getDataType(value); actualType != InvalidDataTypeError::Bool) {
-            context.errors.addError<InvalidDataTypeError>(context.path, actualType, std::vector{InvalidDataTypeError::Bool});
+            context.errors.addError<InvalidDataTypeError>(context.pathString(), actualType, std::vector{InvalidDataTypeError::Bool});
             out = false;
             return false;
         }
@@ -269,7 +364,7 @@ namespace opendspx::impl {
             }
 
             if (auto actualType = getDataType(value); actualType != Flag) {
-                context.errors.addError<InvalidDataTypeError>(context.path, actualType, std::vector{Flag});
+                context.errors.addError<InvalidDataTypeError>(context.pathString(), actualType, std::vector{Flag});
                 out = {};
                 return false;
             }
@@ -285,7 +380,7 @@ namespace opendspx::impl {
                 for (auto &pair : enumValues) {
                     a.push_back(pair.first);
                 }
-                context.errors.addError<EnumConstraintViolationError>(context.path, out, std::move(a));
+                context.errors.addError<EnumConstraintViolationError>(context.pathString(), out, std::move(a));
                 return false;
             }
             return true;
@@ -300,15 +395,14 @@ namespace opendspx::impl {
         auto &errors = context.errors;
         auto options = context.options;
         if (auto actualType = getDataType(json); (options & Serializer::CheckError) && actualType != InvalidDataTypeError::Array) {
-            errors.addError<InvalidDataTypeError>(context.path, actualType, std::vector{InvalidDataTypeError::Array});
+            errors.addError<InvalidDataTypeError>(context.pathString(), actualType, std::vector{InvalidDataTypeError::Array});
             return false;
         }
         const auto &array = json.toArray();
         bool ok = true;
-        for (auto it = array.begin(); it != array.end(); ++it) {
-            auto index = std::distance(array.begin(), it);
+        for (size_t index = 0; index < array.size(); ++index) {
             T v{};
-            ok = fromJson(*it, v, JsonSerializationContext{context.errors, context.options, context.path + "[" + std::to_string(index) + "]"}) && ok;
+            ok = fromJson(array[index], v, context.withIndex(index)) && ok;
             if ((options & Serializer::FailFast) && errors.containsError()) {
                 return false;
             }
@@ -327,7 +421,7 @@ namespace opendspx::impl {
             return true;
         }
         if (auto actualType = getDataType(value); actualType != InvalidDataTypeError::Object) {
-            context.errors.addError<InvalidDataTypeError>(context.path, actualType, std::vector{InvalidDataTypeError::Object});
+            context.errors.addError<InvalidDataTypeError>(context.pathString(), actualType, std::vector{InvalidDataTypeError::Object});
             out = {};
             return false;
         }
@@ -344,7 +438,7 @@ namespace opendspx::impl {
             return true;
         }
         if (auto actualType = getDataType(value); actualType != InvalidDataTypeError::Object) {
-            context.errors.addError<InvalidDataTypeError>(context.path, actualType, std::vector{InvalidDataTypeError::Object});
+            context.errors.addError<InvalidDataTypeError>(context.pathString(), actualType, std::vector{InvalidDataTypeError::Object});
             return false;
         }
         return true;
@@ -361,7 +455,7 @@ namespace opendspx::impl {
                 return true;
             }
             if (auto actualType = getDataType(value); actualType != InvalidDataTypeError::Object) {
-                context.errors.addError<InvalidDataTypeError>(context.path, actualType, std::vector{InvalidDataTypeError::Object});
+                context.errors.addError<InvalidDataTypeError>(context.pathString(), actualType, std::vector{InvalidDataTypeError::Object});
                 return false;
             }
             const auto &obj = *out;
@@ -373,7 +467,7 @@ namespace opendspx::impl {
                 }
             }
             if (!missingProperties.empty()) {
-                context.errors.addError<MissingPropertyError>(context.path, std::move(missingProperties));
+                context.errors.addError<MissingPropertyError>(context.pathString(), std::move(missingProperties));
             }
             if (!(context.options & Serializer::TolerateRedundantProperty) && obj.size() + missingProperties.size() > properties.size()) {
                 for (auto it = obj.begin(); it != obj.end(); ++it) {
@@ -383,7 +477,7 @@ namespace opendspx::impl {
                         redundantProperties.push_back(it->first);
                     }
                 }
-                context.errors.addError<RedundantPropertyError>(context.path, std::move(redundantProperties));
+                context.errors.addError<RedundantPropertyError>(context.pathString(), std::move(redundantProperties));
             }
             return missingProperties.empty() && ((context.options & Serializer::TolerateRedundantProperty) || redundantProperties.empty());
         }

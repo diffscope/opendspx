@@ -29,7 +29,7 @@ namespace opendspx::impl {
 					}
 
 					if (!out.valid()) {
-						context.errors.addError<InvalidRatioPartitionError>(context.path, ratios);
+						context.errors.addError<InvalidRatioPartitionError>(context.pathString(), ratios);
 						ok = false;
 					}
 					return ok;
@@ -51,7 +51,7 @@ namespace opendspx::impl {
 					}
 
 					if (!value.valid()) {
-						context.errors.addError<InvalidRatioPartitionError>(context.path, ratios);
+						context.errors.addError<InvalidRatioPartitionError>(context.pathString(), ratios);
 						ok = false;
 					}
 					return ok;
@@ -82,7 +82,7 @@ namespace opendspx::impl {
 				return true;
 			}
 			if (entity.singers.empty()) {
-				context.errors.addError<EmptySingerMixingError>(context.path + ".singers");
+				context.errors.addError<EmptySingerMixingError>(context.pathString() + ".singers");
 				if (context.options & Serializer::FailFast) {
 					return false;
 				}
@@ -92,7 +92,7 @@ namespace opendspx::impl {
 			if (expectedPartCount == actualPartCount) {
 				return true;
 			}
-			context.errors.addError<PartCountNotMatchError>(context.path + ".ratio", expectedPartCount, actualPartCount);
+			context.errors.addError<PartCountNotMatchError>(context.pathString() + ".ratio", expectedPartCount, actualPartCount);
 			return false;
 		}
 
@@ -101,7 +101,7 @@ namespace opendspx::impl {
 				return true;
 			}
 			if (entity.singers.empty()) {
-				context.errors.addError<EmptySingerMixingError>(context.path + ".singers");
+				context.errors.addError<EmptySingerMixingError>(context.pathString() + ".singers");
 				if (context.options & Serializer::FailFast) {
 					return false;
 				}
@@ -112,7 +112,7 @@ namespace opendspx::impl {
 				const auto index = std::distance(entity.mix.begin(), it);
 				const auto actualPartCount = static_cast<int>(it->ratio.size()) + 1;
 				if (expectedPartCount != actualPartCount) {
-					context.errors.addError<PartCountNotMatchError>(context.path + ".mix[" + std::to_string(index) + "].ratio", expectedPartCount, actualPartCount);
+					context.errors.addError<PartCountNotMatchError>(context.pathString() + ".mix[" + std::to_string(index) + "].ratio", expectedPartCount, actualPartCount);
 					ok = false;
 					if (context.options & Serializer::FailFast) {
 						return false;

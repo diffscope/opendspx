@@ -215,6 +215,7 @@ namespace opendspx::impl::decl {
     template<size_t N>
     struct FixedString {
         char str[N];
+        static constexpr size_t size = N - 1;
         constexpr FixedString(const char (&str_)[N]) {
             std::copy_n(str_, N, str);
         }
@@ -227,6 +228,7 @@ namespace opendspx::impl::decl {
     struct Property {
         static constexpr auto propertyPtr = propertyPtr_;
         static constexpr auto propertyName = propertyName_.str;
+        static constexpr std::string_view propertyNameView{propertyName_.str, decltype(propertyName_)::size};
         using EntityType = typename member_pointer_traits<decltype(propertyPtr)>::class_type;
         using PropertyType = typename member_pointer_traits<decltype(propertyPtr)>::member_type;
 
@@ -236,7 +238,7 @@ namespace opendspx::impl::decl {
                 return false;
             }
             const auto &v = it->second;
-            bool ok = Convert::template getFromJsonFunc<PropertyType>()(v, entity.*propertyPtr, {context.errors, context.options, context.path + "." + propertyName});
+            bool ok = Convert::template getFromJsonFunc<PropertyType>()(v, entity.*propertyPtr, context.withProperty(propertyNameView));
             if (!ok && (context.options & Serializer::FailFast)) {
                 return false;
             }
@@ -245,7 +247,7 @@ namespace opendspx::impl::decl {
         static bool toJson(stdc::json::Object &object, const EntityType &entity, const JsonSerializationContext &context) {
             const auto &v = entity.*propertyPtr;
             stdc::json::Value value;
-            bool ok = Convert::template getToJsonFunc<PropertyType>()(value, v, {context.errors, context.options, context.path + "." + propertyName});
+            bool ok = Convert::template getToJsonFunc<PropertyType>()(value, v, context.withProperty(propertyNameView));
             object[propertyName] = std::move(value);
             if (!ok && (context.options & Serializer::FailFast)) {
                 return false;
@@ -328,7 +330,7 @@ namespace opendspx::impl::decl {
             auto it = object->find(objectTypePropertyName);
             if (it == object->end()) {
                 if (context.options & Serializer::CheckError) {
-                    context.errors.addError<MissingPropertyError>(context.path, std::vector<std::string>{objectTypePropertyName});
+                    context.errors.addError<MissingPropertyError>(context.pathString(), std::vector<std::string>{objectTypePropertyName});
                     return false;
                 } else {
                     // Cannot determine object type, so here just do nothing and return
@@ -344,7 +346,7 @@ namespace opendspx::impl::decl {
             }(), true) : false) || ...);
             if (!found) {
                 if (context.options & Serializer::CheckError) {
-                    context.errors.addError<InvalidObjectTypeError>(context.path, objectTypeName, std::vector<std::string>{DeriveDecls::objectTypeName...});
+                    context.errors.addError<InvalidObjectTypeError>(context.pathString(), objectTypeName, std::vector<std::string>{DeriveDecls::objectTypeName...});
                     return false;
                 } else {
                     return true;
@@ -379,7 +381,7 @@ namespace opendspx::impl::decl {
             }
             for (const auto &[key, value] : *object) {
                 typename T::mapped_type contentEntity;
-                if (!TrivialOrMappingConvert::getFromJsonFunc<typename T::mapped_type>()(value, contentEntity, {context.errors, context.options, context.path + "." + key})) {
+                if (!TrivialOrMappingConvert::getFromJsonFunc<typename T::mapped_type>()(value, contentEntity, context.withProperty(key))) {
                     if (context.options & Serializer::FailFast)
                         return false;
                 }
@@ -397,7 +399,7 @@ namespace opendspx::impl::decl {
             stdc::json::Object contents;
             for (const auto &[key, value] : entity) {
                 stdc::json::Value contentJson;
-                if (!TrivialOrMappingConvert::getToJsonFunc<decltype(value)>()(contentJson, value, {context.errors, context.options, context.path + "." + key})) {
+                if (!TrivialOrMappingConvert::getToJsonFunc<decltype(value)>()(contentJson, value, context.withProperty(key))) {
                     if (context.options & Serializer::FailFast) {
                         object = std::move(contents);
                         return false;

@@ -397,14 +397,14 @@ namespace opendspx {
         template <typename T>
         static stdc::json::Value toJson(const T &entity, SerializationErrorList &errors, Serializer::ConversionOption options = {Serializer::FailFast | Serializer::CheckError}, const std::string &path = {"$"}) {
             stdc::json::Value json;
-            impl::decl::TrivialOrMappingConvert::getToJsonFunc<T>()(json, entity, impl::JsonSerializationContext{errors, options, path});
+            impl::decl::TrivialOrMappingConvert::getToJsonFunc<T>()(json, entity, impl::JsonSerializationContext{errors, options, impl::JsonPath::root(path)});
             return json;
         }
 
         template <typename T>
         static T fromJson(const stdc::json::Value &json, SerializationErrorList &errors, Serializer::ConversionOption options = {Serializer::FailFast | Serializer::CheckError}, const std::string &path = {"$"}) {
             T entity;
-            impl::decl::TrivialOrMappingConvert::getFromJsonFunc<T>()(json, entity, impl::JsonSerializationContext{errors, options, path});
+            impl::decl::TrivialOrMappingConvert::getFromJsonFunc<T>()(json, entity, impl::JsonSerializationContext{errors, options, impl::JsonPath::root(path)});
             return entity;
         }
 
