@@ -4,6 +4,7 @@
 #include <cassert>
 #include <memory>
 #include <optional>
+#include <utility>
 
 #include <opendspx/serializer/private/helpers_p.h>
 
@@ -232,13 +233,11 @@ namespace opendspx::impl::decl {
         using EntityType = typename member_pointer_traits<decltype(propertyPtr)>::class_type;
         using PropertyType = typename member_pointer_traits<decltype(propertyPtr)>::member_type;
 
-        static bool fromJson(const stdc::json::Object &object, EntityType &entity, const JsonSerializationContext &context) {
-            auto it = object.find(propertyName);
-            if (it == object.end()) {
+        static bool fromJson(const stdc::json::Value *value, EntityType &entity, const JsonSerializationContext &context) {
+            if (!value) {
                 return false;
             }
-            const auto &v = it->second;
-            bool ok = Convert::template getFromJsonFunc<PropertyType>()(v, entity.*propertyPtr, context.withProperty(propertyNameView));
+            bool ok = Convert::template getFromJsonFunc<PropertyType>()(*value, entity.*propertyPtr, context.withProperty(propertyNameView));
             if (!ok && (context.options & Serializer::FailFast)) {
                 return false;
             }
@@ -276,15 +275,29 @@ namespace opendspx::impl::decl {
 
     template <typename T, typename... PropertyDecls>
     struct Entity {
+        static constexpr size_t PropertyCount = (size_t(0) + ... + (HasPropertyNameMember<PropertyDecls> ? 1 : 0));
+
+        template <typename Decl>
+        static bool fromJsonPropertyDecl(const ResolvedProperties<PropertyCount> &resolved,
+                                         T &entity, const JsonSerializationContext &context,
+                                         size_t &valueIndex) {
+            if constexpr (HasPropertyNameMember<Decl>) {
+                return Decl::fromJson(resolved.values[valueIndex++], entity, context);
+            } else {
+                return Decl::fromJson(*resolved.object, entity, context);
+            }
+        }
+
         static bool fromJson(const stdc::json::Value &object_, T &entity, const JsonSerializationContext &context) {
-            const stdc::json::Object *object;
-            bool ok = fromJsonObjectHelperWithPropertyCheck(makePropertyNameArray<PropertyDecls...>())(object_, object, context);
+            ResolvedProperties<PropertyCount> resolved;
+            bool ok = fromJsonObjectHelperWithPropertyCheck(makePropertyNameArray<PropertyDecls...>())(object_, resolved, context);
             if (!ok && (context.options & Serializer::FailFast)) {
                 return false;
             }
+            size_t valueIndex = 0;
             if (context.options & Serializer::FailFast)
-                return (PropertyDecls::fromJson(*object, entity, context) && ...);
-            return (PropertyDecls::fromJson(*object, entity, context), ...);
+                return (fromJsonPropertyDecl<PropertyDecls>(resolved, entity, context, valueIndex) && ...);
+            return (fromJsonPropertyDecl<PropertyDecls>(resolved, entity, context, valueIndex), ...);
         }
         static bool fromJson(const stdc::json::Value &object, std::shared_ptr<T> &entity, const JsonSerializationContext &context) {
             if (!entity) {

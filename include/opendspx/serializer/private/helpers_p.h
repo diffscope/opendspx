@@ -446,26 +446,41 @@ namespace opendspx::impl {
     }
 
     template <size_t N>
+    struct ResolvedProperties {
+        const stdc::json::Object *object = nullptr;
+        std::array<const stdc::json::Value *, N> values{};
+    };
+
+    template <size_t N>
     struct fromJsonObjectHelperWithPropertyCheck {
         explicit fromJsonObjectHelperWithPropertyCheck(std::array<const char *, N> &&properties) : properties(properties) {
         }
 
-        bool operator()(const stdc::json::Value &value, const stdc::json::Object *&out, const JsonSerializationContext &context) const {
-            out = &value.toObject();
-            if (!(context.options & Serializer::CheckError)) {
-                return true;
+        bool operator()(const stdc::json::Value &value, ResolvedProperties<N> &out,
+                        const JsonSerializationContext &context) const {
+            out.object = &value.toObject();
+            out.values.fill(nullptr);
+            const auto &obj = *out.object;
+            if (context.options & Serializer::CheckError) {
+                if (auto actualType = getDataType(value); actualType != InvalidDataTypeError::Object) {
+                    context.errors.addError<InvalidDataTypeError>(context.pathString(), actualType, std::vector{InvalidDataTypeError::Object});
+                    return false;
+                }
             }
-            if (auto actualType = getDataType(value); actualType != InvalidDataTypeError::Object) {
-                context.errors.addError<InvalidDataTypeError>(context.pathString(), actualType, std::vector{InvalidDataTypeError::Object});
-                return false;
-            }
-            const auto &obj = *out;
             std::vector<std::string> missingProperties;
             std::vector<std::string> redundantProperties;
-            for (auto &property : properties) {
-                if (!obj.contains(property)) {
-                    missingProperties.push_back(property);
+            for (size_t i = 0; i < properties.size(); ++i) {
+                const auto it = obj.find(properties[i]);
+                if (it == obj.end()) {
+                    if (context.options & Serializer::CheckError) {
+                        missingProperties.push_back(properties[i]);
+                    }
+                } else {
+                    out.values[i] = &it->second;
                 }
+            }
+            if (!(context.options & Serializer::CheckError)) {
+                return true;
             }
             if (!missingProperties.empty()) {
                 context.errors.addError<MissingPropertyError>(context.pathString(), std::move(missingProperties));
