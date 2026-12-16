@@ -25,6 +25,7 @@ namespace opendspx {
 
     protected:
         int_type underflow() override;
+        std::streamsize xsgetn(char *s, std::streamsize count) override;
         int_type overflow(int_type ch) override;
         std::streamsize xsputn(const char *s, std::streamsize count) override;
         int sync() override;

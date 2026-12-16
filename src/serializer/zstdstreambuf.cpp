@@ -118,6 +118,28 @@ namespace opendspx {
         }
     }
 
+    std::streamsize ZstdStreamBuf::xsgetn(char *s, std::streamsize count) {
+        if (m_mode != Mode::Decompress || hasError() || !m_dstream || count <= 0) {
+            return 0;
+        }
+
+        std::streamsize total = 0;
+        while (total < count) {
+            const auto available = egptr() - gptr();
+            if (available > 0) {
+                const auto chunk = std::min<std::streamsize>(available, count - total);
+                std::copy_n(gptr(), chunk, s + total);
+                gbump(static_cast<int>(chunk));
+                total += chunk;
+                continue;
+            }
+            if (underflow() == traits_type::eof()) {
+                break;
+            }
+        }
+        return total;
+    }
+
     ZstdStreamBuf::int_type ZstdStreamBuf::overflow(int_type ch) {
         if (m_mode != Mode::Compress || hasError() || !m_cstream) {
             return traits_type::eof();

@@ -135,7 +135,21 @@ namespace opendspx {
             jsonInput = zstdIn.get();
         }
 
-        const std::string text{std::istreambuf_iterator<char>(*jsonInput), std::istreambuf_iterator<char>()};
+        std::string text;
+        {
+            std::array<char, 1 << 16> buffer;
+            auto *input = jsonInput->rdbuf();
+            while (true) {
+                const auto n = input->sgetn(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+                if (n <= 0) {
+                    break;
+                }
+                text.append(buffer.data(), static_cast<size_t>(n));
+                if (n < static_cast<std::streamsize>(buffer.size())) {
+                    break;
+                }
+            }
+        }
         if (zstdBuf && zstdBuf->hasError()) {
             errors.addError<CompressionFailureError>(zstdBuf->errorMessage());
             return {};
