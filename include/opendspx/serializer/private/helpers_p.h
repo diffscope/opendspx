@@ -399,6 +399,7 @@ namespace opendspx::impl {
             return false;
         }
         const auto &array = json.toArray();
+        list.reserve(array.size());
         bool ok = true;
         for (size_t index = 0; index < array.size(); ++index) {
             T v{};
