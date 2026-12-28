@@ -400,6 +400,22 @@ namespace opendspx {
             markers.emplace_back(scaleTick(label.pos), encodeText(label.text));
         }
 
+        const auto appendClipNotes = [&](const SingingClip &clip, std::vector<MidiIntermediateData::Note> &notes) {
+            const std::int64_t clipStart = clip.time.pos;
+            const std::int64_t clipEnd = clipStart + clip.time.clipLen;
+            const std::int64_t offset = clipStart - clip.time.clipStart;
+            for (const auto &note : clip.notes) {
+                const std::int64_t start = offset + note.pos;
+                const auto noteStart = std::max(start, clipStart);
+                const auto noteEnd = std::min(start + note.length, clipEnd);
+                if (noteStart >= noteEnd) {
+                    continue;
+                }
+                notes.emplace_back(scaleTick(noteStart), scaleTick(noteEnd - noteStart), note.keyNum, encodeText(note.lyric));
+            }
+            return clipEnd;
+        };
+
         std::vector<MidiIntermediateData::Track> tracks;
         for (const auto &track : model.content.tracks) {
             std::vector<SingingClip> singingClips;
@@ -417,18 +433,7 @@ namespace opendspx {
             if (option.separateClips) {
                 for (const auto &clip : singingClips) {
                     std::vector<MidiIntermediateData::Note> notes;
-                    std::int64_t trackEndTick = 0;
-
-                    const std::int64_t start = static_cast<std::int64_t>(clip.time.pos) - clip.time.clipStart;
-
-                    for (const auto &note : clip.notes) {
-                        const std::int64_t noteStart = start + note.pos;
-                        const std::int64_t noteEnd = noteStart + note.length;
-                        notes.emplace_back(scaleTick(noteStart), scaleTick(note.length), note.keyNum, encodeText(note.lyric));
-                        trackEndTick = std::max(trackEndTick, noteEnd);
-                    }
-
-                    trackEndTick = std::max(trackEndTick, start + clip.time.clipLen);
+                    const auto trackEndTick = appendClipNotes(clip, notes);
 
                     std::string name = track.name;
                     if (!clip.name.empty()) {
@@ -445,14 +450,7 @@ namespace opendspx {
                 std::int64_t trackEndTick = 0;
 
                 for (const auto &clip : singingClips) {
-                    const std::int64_t start = static_cast<std::int64_t>(clip.time.pos) - clip.time.clipStart;
-                    for (const auto &note : clip.notes) {
-                        const std::int64_t noteStart = start + note.pos;
-                        const std::int64_t noteEnd = noteStart + note.length;
-                        notes.emplace_back(scaleTick(noteStart), scaleTick(note.length), note.keyNum, encodeText(note.lyric));
-                        trackEndTick = std::max(trackEndTick, noteEnd);
-                    }
-                    trackEndTick = std::max(trackEndTick, start + clip.time.clipLen);
+                    trackEndTick = std::max(trackEndTick, appendClipNotes(clip, notes));
                 }
 
                 tracks.emplace_back(encodeText(track.name), notes, -1, scaleTick(trackEndTick));

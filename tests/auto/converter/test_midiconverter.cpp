@@ -138,6 +138,37 @@ BOOST_AUTO_TEST_CASE(test_dspx_to_intermediate) {
     BOOST_CHECK(data.isValid());
 }
 
+BOOST_AUTO_TEST_CASE(test_export_respects_clip_boundaries) {
+    auto model = modelWithOneTrack();
+    auto &track = model.content.tracks.front();
+    auto clip = std::static_pointer_cast<SingingClip>(track.clips.front());
+    clip->time = ClipTime{0, 1440, 240, 840};
+    const auto first = clip->notes.front();
+    const auto second = clip->notes.back();
+    auto before = first;
+    before.length = 240;
+    auto after = second;
+    after.pos = 1080;
+    clip->notes = {before, first, second, after};
+
+    for (bool separate : {false, true}) {
+        const auto data = MidiConverter::convertDspxToIntermediate(model, {480, separate});
+        BOOST_REQUIRE(data.isValid());
+        BOOST_REQUIRE(!toMidiBytes(data).empty());
+        const auto tracks = data.tracks();
+        BOOST_REQUIRE_EQUAL(tracks.size(), 1);
+        BOOST_CHECK_EQUAL(tracks[0].endTick, 840);
+        const auto &notes = tracks[0].notes;
+        BOOST_REQUIRE_EQUAL(notes.size(), 2);
+        BOOST_CHECK_EQUAL(notes[0].noteOnTick, 0);
+        BOOST_CHECK_EQUAL(notes[0].length, 240);
+        BOOST_CHECK_EQUAL(notes[0].lyric, first.lyric);
+        BOOST_CHECK_EQUAL(notes[1].noteOnTick, 720);
+        BOOST_CHECK_EQUAL(notes[1].length, 120);
+        BOOST_CHECK_EQUAL(notes[1].lyric, second.lyric);
+    }
+}
+
 // A tick is a fraction of a quarter note, so asking for a different resolution rescales rather
 // than renumbers. A resolution of nothing is not a resolution and falls back.
 BOOST_AUTO_TEST_CASE(test_resolution_scales_the_ticks) {
