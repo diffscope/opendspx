@@ -217,6 +217,28 @@ BOOST_AUTO_TEST_CASE(test_resolution_scales_the_ticks) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(test_import_time_signature_fields) {
+    // The track contains a short payload, 6/8, and a denominator exponent of 32.
+    const char bytes[] =
+        "MThd\x00\x00\x00\x06\x00\x00\x00\x01\x01\xe0"
+        "MTrk\x00\x00\x00\x19"
+        "\x00\xff\x58\x01\x06"
+        "\x00\xff\x58\x04\x06\x03\x18\x08"
+        "\x01\xff\x58\x04\x07\x20\x18\x08"
+        "\x00\xff\x2f\x00";
+
+    auto error = MidiConverter::Error::InvalidMidiData;
+    const auto data = fromMidiBytes(std::string(bytes, sizeof(bytes) - 1), error);
+    BOOST_REQUIRE(error == MidiConverter::Error::NoError);
+    const auto signatures = data.timeSignatures();
+    BOOST_REQUIRE_EQUAL(signatures.size(), 2);
+    BOOST_CHECK_EQUAL(signatures[0].numerator, 6);
+    BOOST_CHECK_EQUAL(signatures[0].denominator, 8);
+    BOOST_CHECK_EQUAL(signatures[1].numerator, 7);
+    BOOST_CHECK_LT(signatures[1].denominator, 0);
+    BOOST_CHECK(!data.isValid());
+}
+
 // A text hook is applied on the way out and on the way back, which is how a file in a legacy
 // encoding is read at all.
 BOOST_AUTO_TEST_CASE(test_text_hooks) {
