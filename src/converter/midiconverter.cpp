@@ -87,11 +87,9 @@ namespace opendspx {
                         break;
                     }
                     case Midi::MidiEvent::TimeSignature: {
-                        const auto data = event->data();
-                        if (data.size() >= 2) {
-                            const int numerator = static_cast<unsigned char>(data[0]);
-                            const int denominator = 1 << static_cast<unsigned char>(data[1]);
-                            timeSignatures.emplace_back(scaledTick, numerator, denominator);
+                        const int numerator = event->numerator();
+                        if (numerator >= 0) {
+                            timeSignatures.emplace_back(scaledTick, numerator, event->denominator());
                         }
                         break;
                     }
