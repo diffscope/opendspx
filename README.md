@@ -16,7 +16,7 @@ Build-time dependencies:
 - A C++20-capable compiler
 - `stdcorelib`
 - `zstd` for the serializer module
-- `wolf-midi` with `MidiFile::setTrackEndTick` for the converter module (added after `2.0.0`)
+- `wolf-midi` for the converter module
 - `boost-test` for the test suite
 
 The project is currently configured for Windows and other CMake-supported platforms.
