@@ -485,6 +485,7 @@ namespace opendspx {
         // Tracks with notes/lyrics
         for (const auto &track : midiData.tracks()) {
             const int trackId = midiFile.createTrack();
+            midiFile.setTrackEndTick(trackId, track.endTick);
 
             if (!track.title.empty()) {
                 midiFile.createMetaEvent(trackId, 0, Midi::MidiEvent::TrackName, std::vector<char>(track.title.begin(), track.title.end()));

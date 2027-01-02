@@ -138,6 +138,30 @@ BOOST_AUTO_TEST_CASE(test_dspx_to_intermediate) {
     BOOST_CHECK(data.isValid());
 }
 
+BOOST_AUTO_TEST_CASE(test_track_end_ticks_with_an_empty_clip) {
+    auto model = modelWithOneTrack();
+    auto empty = std::make_shared<SingingClip>();
+    empty->time = ClipTime{10 * dspxQuarter, 2 * dspxQuarter, 0, 2 * dspxQuarter};
+    model.content.tracks.front().clips.push_back(empty);
+
+    constexpr int resolution = 240;
+    for (bool separate : {false, true}) {
+        const auto data = MidiConverter::convertDspxToIntermediate(model, {resolution, separate});
+        std::istringstream in(toMidiBytes(data), std::ios::binary | std::ios::in);
+        auto error = MidiConverter::Error::InvalidMidiData;
+        // Keep tracks without channel events, including the conductor track at index 0.
+        const auto read = MidiConverter::convertMidiToIntermediate(in, error, {false});
+        BOOST_REQUIRE(error == MidiConverter::Error::NoError);
+        const auto tracks = read.tracks();
+        BOOST_REQUIRE_EQUAL(tracks.size(), separate ? 3 : 2);
+        if (separate) {
+            BOOST_CHECK_EQUAL(tracks[1].endTick, 8 * resolution);
+            BOOST_CHECK(tracks[2].notes.empty());
+        }
+        BOOST_CHECK_EQUAL(tracks.back().endTick, 12 * resolution);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(test_export_respects_clip_boundaries) {
     auto model = modelWithOneTrack();
     auto &track = model.content.tracks.front();
@@ -248,6 +272,7 @@ BOOST_AUTO_TEST_CASE(test_round_trip_through_a_midi_file) {
     const auto readTracks = read.tracks();
     BOOST_REQUIRE_EQUAL(readTracks.size(), 1);
     BOOST_CHECK_EQUAL(readTracks[0].title, "lead");
+    BOOST_CHECK_EQUAL(readTracks[0].endTick, 8 * dspxQuarter);
     const auto &notes = readTracks[0].notes;
     BOOST_REQUIRE_EQUAL(notes.size(), 2);
     BOOST_CHECK_EQUAL(notes[0].noteOnTick, 0);
@@ -267,6 +292,7 @@ BOOST_AUTO_TEST_CASE(test_round_trip_through_a_midi_file) {
     BOOST_CHECK_EQUAL(back.content.timeline.labels[1].pos, 4 * dspxQuarter);
     BOOST_REQUIRE_EQUAL(back.content.tracks.size(), 1);
     BOOST_REQUIRE_EQUAL(back.content.tracks[0].clips.size(), 1);
+    BOOST_CHECK_EQUAL(back.content.tracks[0].clips.front()->time.clipLen, 8 * dspxQuarter);
 }
 
 // Bytes that are not a MIDI file are turned down rather than read as an empty song, which the
